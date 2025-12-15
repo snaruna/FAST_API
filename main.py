@@ -1,22 +1,32 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
-import database_models
-from database import SessionLocal, engine
 from models import Product
+from database import SessionLocal , engine
+import database_models
+from sqlalchemy.orm import Session
+
+app= FastAPI()
+
+app.add_middleware(
+
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"]
+)
 
 database_models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI()
+@app.get("/")
+def greet():
+    return "Karuna is a good boy"
 
-# CORS for React dev server
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+products = [
+    Product(id=1, name="phone", desc="budget_phone", price=100, qty=5),
+    Product(id=2, name="laptop", desc="gaminglapi", price=200, qty=5),
+    Product(id=3, name="tablet", desc="student_tablet", price=150, qty=10),
+    Product(id=4, name="headphones", desc="wireless_headphones", price=50, qty=20),
+    Product(id=5, name="smartwatch", desc="fitness_watch", price=120, qty=7)
+]
 
 def get_db():
     db = SessionLocal()
@@ -26,72 +36,74 @@ def get_db():
         db.close()
 
 
-# list of products with 4 products like phones, laptops, pens, tables
-products = [
-    Product(id=1, name="Phone", description="A smartphone", price=699.99, quantity=50),
-    Product(id=2, name="Laptop", description="A powerful laptop", price=999.99, quantity=30),
-    Product(id=3, name="Pen", description="A blue ink pen", price=1.99, quantity=100),
-    Product(id=4, name="Table", description="A wooden table", price=199.99, quantity=20),
-]
-
-product = Product(id=5, name="Chair", description="A comfortable chair", price=89.99, quantity=15)
-
-
-
 
 def init_db():
     db = SessionLocal()
+    count = db.query(database_models.Product).count
 
-    existing_count = db.query(database_models.Product).count()
-
-    if existing_count == 0:
+    if count == 0:
         for product in products:
-            db.add(database_models.Product(**product.model_dump()))
+            db.add(database_models.Product(**product.model_dump(by_alias=True)))
         db.commit()
-        print("Database initialized with sample products.")
-        
-    db.close()
+init_db()
 
-init_db()    
+@app.get("/products")
+def get_all_product(db: Session = Depends(get_db)):
+    #db = SessionLocal()
+    #query
+    #db.query()
+    db_products = db.query(database_models.Product).all()
+    return db_products
 
-@app.get("/products/")
-def get_all_products(db: Session = Depends(get_db)):
-    products = db.query(database_models.Product).all()
-    return products
+@app.get("/products/{id}")
+def get_product(id:int, db: Session = Depends(get_db)):
+    #for product in products:
+    db_products = db.query(database_models.Product).filter(database_models.Product.id==id).first()
+        #if product.id == id:
+            #return product
+    if db_products:
+        return db_products
+    return " product not found"
 
-
-@app.get("/products/{product_id}")
-def get_product_by_id(product_id: int, db: Session = Depends(get_db)):
-    product = db.query(database_models.Product).filter(database_models.Product.id == product_id).first()
-    if product:
-        return product
-    return {"error": "Product not found"}
-
-@app.post("/products/")
-def create_product(product: Product, db: Session = Depends(get_db)):
-    db.add(database_models.Product(**product.model_dump()))
+@app.post("/products")
+def add_product(product : Product,db: Session = Depends(get_db)):
+    #products.append(product)
+    db.add(database_models.Product(**product.model_dump(by_alias=True)))
     db.commit()
-    return {"message": "Product created successfully", "product": product}
+    return product
 
-@app.put("/products/{product_id}")
-def update_product(product_id: int, product: Product, db: Session = Depends(get_db)):
-    db_product = db.query(database_models.Product).filter(database_models.Product.id == product_id).first()
-    if not db_product:
-        raise HTTPException(status_code=404, detail="Product not found")
-    db_product.name = product.name
-    db_product.description = product.description
-    db_product.price = product.price
-    db_product.quantity = product.quantity
-    db.commit()
-    db.refresh(db_product)
-    return {"message": "Product updated successfully", "product": db_product}
+@app.put("/products")
+def update_product(id:int , product: Product, db: Session = Depends(get_db)):
+    """for i in range(len(products)):
+        if products[i].id == id:
+            products[i] = product
+            return "Product added Successfully"
+    return "No product found"  
+    """
+    db_products = db.query(database_models.Product).filter(database_models.Product.id==id).first()
+    if db_products:
+        db_products.name = product.name
+        db_products.desc = product.desc
+        db_products.price = product.price
+        db_products.qty = product.qty
+        db.commit()
+        return "Product updated"
+    else:
+        return "No product found"
 
+@app.delete("/products")
+def update_product(id:int ,db: Session = Depends(get_db)):
+    """
+    for i in range(len(products)):
+        if products[i].id == id:
+            del products[i]
+            return "Product deleted Successfully"
+    return "No product found"
 
-@app.delete("/products/{product_id}")
-def delete_product(product_id: int, db: Session = Depends(get_db)):
-    db_product = db.query(database_models.Product).filter(database_models.Product.id == product_id).first()
-    if not db_product:
-        raise HTTPException(status_code=404, detail="Product not found")
-    db.delete(db_product)
-    db.commit()
-    return {"message": "Product deleted successfully"}
+    """
+    db_products = db.query(database_models.Product).filter(database_models.Product.id==id).first()
+    if db_products:
+        db.delete(db_products)
+        db.commit()
+    else:
+        return "Product not found"
